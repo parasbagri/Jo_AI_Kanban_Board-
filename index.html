@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>Task Board</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app-header">
+    <h1>Kanban Board</h1>
+    <form id="taskForm" class="task-form">
+      <input id="taskTitle" placeholder="Enter task..." required />
+      <select id="taskPriority">
+        <option value="high">🔴 High Priority</option>
+        <option value="medium" selected>🟡 Medium Priority</option>
+        <option value="low">🟢 Low Priority</option>
+      </select>
+      <select id="taskColumn">
+        <option value="todo">📋 To Do</option>
+        <option value="inprogress">⚡ In Progress</option>
+        <option value="done">✅ Done</option>
+      </select>
+      <button type="submit">Add Task</button>
+    </form>
+  </div>
+  <main>
+    <div class="board">
+      <div class="column" data-status="todo">
+        <div class="column-header"><span class="column-title">To Do</span><span class="column-count"
+            id="todo-count">0</span></div>
+        <div class="column-body">
+          <div class="dropzone" id="todo"></div>
+        </div>
+      </div>
+      <div class="column" data-status="inprogress">
+        <div class="column-header"><span class="column-title">In Progress</span><span class="column-count"
+            id="inprogress-count">0</span></div>
+        <div class="column-body">
+          <div class="dropzone" id="inprogress"></div>
+        </div>
+      </div>
+      <div class="column" data-status="done">
+        <div class="column-header"><span class="column-title">Done</span><span class="column-count"
+            id="done-count">0</span></div>
+        <div class="column-body">
+          <div class="dropzone" id="done"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script>
+    let tasks = [], taskId = 1;
+    const icon = p => p === 'high' ? '🔴' : p === 'low' ? '🟢' : '🟡';
+    function saveTasks() { window.taskBoardData = JSON.stringify(tasks); }
+    function loadTasks() {
+      try { const d = window.taskBoardData; if (d) { tasks = JSON.parse(d); taskId = Math.max(0, ...tasks.map(t => t.id)) + 1; } }
+      catch { tasks = []; }
+    }
+    function counts() {
+      document.getElementById('todo-count').textContent = tasks.filter(t => t.status === 'todo').length;
+      document.getElementById('inprogress-count').textContent = tasks.filter(t => t.status === 'inprogress').length;
+      document.getElementById('done-count').textContent = tasks.filter(t => t.status === 'done').length;
+    }
+    function card(t) {
+      const d = document.createElement('div'); d.className = 'task'; d.dataset.id = t.id;
+      if (t.editing) {
+        d.draggable = false;
+        d.innerHTML = `<div class="task-edit-form">
+      <div class="edit-input-row">
+        <input class="task-edit-input" value="${t.title}"/>
+        <select class="task-edit-priority">
+          <option value="high" ${t.priority === 'high' ? 'selected' : ''}>🔴 High</option>
+          <option value="medium" ${t.priority === 'medium' ? 'selected' : ''}>🟡 Medium</option>
+          <option value="low" ${t.priority === 'low' ? 'selected' : ''}>🟢 Low</option>
+        </select>
+      </div>
+      <div class="edit-button-row">
+        <button class="save-btn" onclick="saveTask(${t.id})">Save</button>
+        <button class="cancel-btn" onclick="cancelEdit(${t.id})">Cancel</button>
+      </div></div>`;
+      } else {
+        d.draggable = true;
+        d.innerHTML = `<div class="task-content">
+        <span class="priority-indicator">${icon(t.priority)}</span>
+        <span class="task-title">${t.title}</span></div>
+      <div class="task-buttons">
+        <button class="edit-btn" onclick="editTask(${t.id})">Edit</button>
+        <button class="delete-btn" onclick="deleteTask(${t.id})">Delete</button>
+      </div>`;
+      }
+      d.addEventListener('dragstart', e => {
+        if (t.editing) { e.preventDefault(); return; }
+        e.dataTransfer.setData('text/plain', t.id); setTimeout(() => d.classList.add('dragging'), 0);
+      });
+      d.addEventListener('dragend', () => d.classList.remove('dragging'));
+      return d;
+    }
+    function render() {
+      ['todo', 'inprogress', 'done'].forEach(id => document.getElementById(id).innerHTML = '');
+      tasks.forEach(t => document.getElementById(t.status).appendChild(card(t)));
+      counts(); wireZones();
+    }
+    function addTask(title, priority, status = 'todo') {
+      tasks.push({ id: taskId++, title, priority, status, editing: false });
+      saveTasks(); render();
+    }
+    function editTask(id) { const t = tasks.find(x => x.id === id); if (t) { t.editing = true; render(); } }
+    function saveTask(id) {
+      const t = tasks.find(x => x.id === id); if (!t) return;
+      const el = document.querySelector(`[data-id='${id}']`);
+      const nt = el.querySelector('.task-edit-input').value.trim();
+      const np = el.querySelector('.task-edit-priority').value;
+      if (nt) { Object.assign(t, { title: nt, priority: np, editing: false }); saveTasks(); render(); }
+    }
+    function cancelEdit(id) { const t = tasks.find(x => x.id === id); if (t) { t.editing = false; render(); } }
+    function deleteTask(id) { tasks = tasks.filter(x => x.id !== id); saveTasks(); render(); }
+    function wireZones() {
+      document.querySelectorAll('.dropzone').forEach(z => {
+        z.ondragover = e => { e.preventDefault(); };
+        z.ondragenter = e => { e.preventDefault(); z.classList.add('drag-over'); };
+        z.ondragleave = e => { if (!z.contains(e.relatedTarget)) z.classList.remove('drag-over'); };
+        z.ondrop = e => {
+          e.preventDefault(); z.classList.remove('drag-over');
+          const id = parseInt(e.dataTransfer.getData('text/plain'));
+          const t = tasks.find(x => x.id === id); if (!t) return;
+          const newStatus = z.id; if (t.status !== newStatus) { t.status = newStatus; saveTasks(); render(); }
+        };
+      });
+    }
+    document.getElementById('taskForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const title = document.getElementById('taskTitle').value.trim();
+      const prio = document.getElementById('taskPriority').value;
+      const col = document.getElementById('taskColumn').value;
+      if (title) { addTask(title, prio, col); e.target.reset(); document.getElementById('taskPriority').value = 'medium'; }
+    });
+    (function () { loadTasks(); render(); })();
+  </script>
+</body>
+
+</html>
